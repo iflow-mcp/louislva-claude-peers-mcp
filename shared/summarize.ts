@@ -1,3 +1,6 @@
+import { Bun as BunCompat } from "./bun-compat.js";
+
+const Bun = BunCompat;
 /**
  * Generate a 1-2 sentence summary of what a Claude Code instance is likely
  * working on, based on its working directory and git context.
@@ -79,7 +82,7 @@ export async function getGitBranch(cwd: string): Promise<string | null> {
       stderr: "ignore",
     });
     const text = await new Response(proc.stdout).text();
-    const code = await proc.exited;
+    const code = await new Promise(resolve => proc.on("exit", resolve));
     if (code === 0) {
       return text.trim();
     }

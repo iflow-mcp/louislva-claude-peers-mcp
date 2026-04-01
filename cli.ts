@@ -1,4 +1,7 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
+import { Bun as BunCompat } from "./shared/bun-compat.js";
+
+const Bun = BunCompat;
 /**
  * claude-peers CLI
  *
@@ -159,3 +162,4 @@ Usage:
   bun cli.ts send <id> <msg> Send a message to a peer
   bun cli.ts kill-broker     Stop the broker daemon`);
 }
+export {}

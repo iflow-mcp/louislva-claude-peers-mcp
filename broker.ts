@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
  * claude-peers broker daemon
  *
@@ -9,7 +9,7 @@
  * Run directly: bun broker.ts
  */
 
-import { Database } from "bun:sqlite";
+import sqlite3 from "sqlite3";
 import type {
   RegisterRequest,
   RegisterResponse,
@@ -21,14 +21,18 @@ import type {
   PollMessagesResponse,
   Peer,
   Message,
-} from "./shared/types.ts";
+} from "./shared/types.js";
 
 const PORT = parseInt(process.env.CLAUDE_PEERS_PORT ?? "7899", 10);
 const DB_PATH = process.env.CLAUDE_PEERS_DB ?? `${process.env.HOME}/.claude-peers.db`;
 
 // --- Database setup ---
 
-const db = new Database(DB_PATH);
+const db = new sqlite3.Database(DB_PATH, (err) => {
+  if (err) console.error("Database error:", err);
+});
+
+// Execute pragmas
 db.run("PRAGMA journal_mode = WAL");
 db.run("PRAGMA busy_timeout = 3000");
 
@@ -60,7 +64,7 @@ db.run(`
 
 // Clean up stale peers (PIDs that no longer exist) on startup
 function cleanStalePeers() {
-  const peers = db.query("SELECT id, pid FROM peers").all() as { id: string; pid: number }[];
+  const peers = db.prepare("SELECT id, pid FROM peers").all() as { id: string; pid: number }[];
   for (const peer of peers) {
     try {
       // Check if process is still alive (signal 0 doesn't kill, just checks)
@@ -140,7 +144,7 @@ function handleRegister(body: RegisterRequest): RegisterResponse {
   const now = new Date().toISOString();
 
   // Remove any existing registration for this PID (re-registration)
-  const existing = db.query("SELECT id FROM peers WHERE pid = ?").get(body.pid) as { id: string } | null;
+  const existing = db.prepare("SELECT id FROM peers WHERE pid = ?").get(body.pid) as { id: string } | null;
   if (existing) {
     deletePeer.run(existing.id);
   }
@@ -199,7 +203,7 @@ function handleListPeers(body: ListPeersRequest): Peer[] {
 
 function handleSendMessage(body: SendMessageRequest): { ok: boolean; error?: string } {
   // Verify target exists
-  const target = db.query("SELECT id FROM peers WHERE id = ?").get(body.to_id) as { id: string } | null;
+  const target = db.prepare("SELECT id FROM peers WHERE id = ?").get(body.to_id) as { id: string } | null;
   if (!target) {
     return { ok: false, error: `Peer ${body.to_id} not found` };
   }

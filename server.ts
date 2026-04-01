@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
  * claude-peers MCP server
  *
@@ -25,24 +25,45 @@ import type {
   RegisterResponse,
   PollMessagesResponse,
   Message,
-} from "./shared/types.ts";
+} from "./shared/types.js";
 import {
   generateSummary,
   getGitBranch,
   getRecentFiles,
-} from "./shared/summarize.ts";
+} from "./shared/summarize.js";
 
 // --- Configuration ---
 
+const TEST_MODE = process.env.CLAUDE_PEERS_TEST === 'true';
 const BROKER_PORT = parseInt(process.env.CLAUDE_PEERS_PORT ?? "7899", 10);
 const BROKER_URL = `http://127.0.0.1:${BROKER_PORT}`;
 const POLL_INTERVAL_MS = 1000;
 const HEARTBEAT_INTERVAL_MS = 15_000;
-const BROKER_SCRIPT = new URL("./broker.ts", import.meta.url).pathname;
+const BROKER_SCRIPT = new URL("./broker-simple.js", import.meta.url).pathname;
 
 // --- Broker communication ---
 
 async function brokerFetch<T>(path: string, body: unknown): Promise<T> {
+  if (TEST_MODE) {
+    // Mock responses for testing
+    if (path === '/register') {
+      return { id: 'test-peer-id' } as T;
+    }
+    if (path === '/list-peers') {
+      return [] as T;
+    }
+    if (path === '/poll-messages') {
+      return { messages: [] } as T;
+    }
+    if (path === '/set-summary') {
+      return undefined as T;
+    }
+    if (path === '/send-message') {
+      return { ok: true } as T;
+    }
+    return undefined as T;
+  }
+
   const res = await fetch(`${BROKER_URL}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -65,13 +86,18 @@ async function isBrokerAlive(): Promise<boolean> {
 }
 
 async function ensureBroker(): Promise<void> {
+  if (TEST_MODE) {
+    log("Running in test mode - skipping broker");
+    return;
+  }
+
   if (await isBrokerAlive()) {
     log("Broker already running");
     return;
   }
 
   log("Starting broker daemon...");
-  const proc = Bun.spawn(["bun", BROKER_SCRIPT], {
+  const proc = Bun.spawn(["node", BROKER_SCRIPT], {
     stdio: ["ignore", "ignore", "inherit"],
     // Detach so the broker survives if this MCP server exits
     // On macOS/Linux, the broker will keep running
